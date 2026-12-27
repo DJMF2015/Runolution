@@ -1,12 +1,11 @@
 import React, { useCallback, useState, useEffect } from 'react';
 import styled from 'styled-components';
 import { useGetWindowWidth } from '../hooks/useWindowWidth';
-import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { usePerformanceStreams } from '../hooks/usePerformanceStreams';
+import { useStravaActivities } from '../hooks/useStravaActivities';
 import { useScroll } from '../hooks/useScroll';
 import {
   clearStravaAuth,
-  fetchData,
   fetchTokenInfo,
   hasStoredData,
   initializeUserDetails,
@@ -26,12 +25,6 @@ import { Link } from 'react-router-dom';
 import AthleteStats from '../components/AthleteStats';
 import Pagination from '../utils/pagination';
 
-const initialState = {
-  activities: [],
-  loading: false,
-  activityLoadingState: null,
-};
-
 const RESULTS_PER_PAGE = 20;
 const AthleteActivities = () => {
   const { windowWidth } = useGetWindowWidth();
@@ -40,24 +33,13 @@ const AthleteActivities = () => {
   const [athlete, setAthlete] = useState(null);
   const [paginationIndex, setPaginationIndex] = useState(1);
   const [searchTxt, setSearchTxt] = useState('');
-  const [state, setState] = useState(initialState);
   const [authError, setAuthError] = useState(null);
   const [metricsReferenceDate, setMetricsReferenceDate] = useState(() => new Date());
+
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   );
-  const { hasLoadedFromStorage } = useLocalStorageState({
-    key: 'activities',
-    state,
-    setState,
-    stateKey: 'activities',
-  });
-
   const access_token = JSON.parse(localStorage.getItem('access_token'));
-  const activitiesLoaded = state.activities.length > 0;
-  const hasStoredActivities = hasStoredData('activities');
-  const canRenderCachedActivities =
-    activitiesLoaded || (!access_token && hasStoredActivities);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -93,15 +75,18 @@ const AthleteActivities = () => {
     clearStravaAuth();
     setAthlete(null);
     setAuthError('Your Strava session has expired. Please connect again.');
-    setState((prevState) => ({
-      ...prevState,
-      loading: false,
-      activityLoadingState: null,
-    }));
     return true;
   }, []);
+  const { activities, loadingCount, isLoading } = useStravaActivities({
+    accessToken: isOnline ? access_token : null,
+    onAuthError: handleAuthError,
+  });
+  const activitiesLoaded = activities.length > 0;
+  const canRenderCachedActivities =
+    activitiesLoaded || (!access_token && hasStoredData('activities'));
+
   const performanceStreams = usePerformanceStreams({
-    activities: state.activities,
+    activities,
     enabled: windowWidth >= 700 && isOnline && activitiesLoaded,
     onAuthError: handleAuthError,
     referenceDate: metricsReferenceDate,
@@ -139,44 +124,6 @@ const AthleteActivities = () => {
   }, [handleAuthError, isOnline]);
 
   useEffect(() => {
-    if (!access_token || !hasLoadedFromStorage || !isOnline) {
-      return;
-    }
-    if (activitiesLoaded) {
-      return;
-    }
-
-    async function loadActivities() {
-      try {
-        const currentAccessToken = await fetchTokenInfo();
-        if (!currentAccessToken) {
-          return;
-        }
-
-        let stravaActivityResponse = await fetchData(
-          currentAccessToken,
-          (loading) => setState((prev) => ({ ...prev, loading })),
-          (count) => setState((prev) => ({ ...prev, activityLoadingState: count })),
-        );
-        setState((prevState) => ({
-          ...prevState,
-          activities: stravaActivityResponse,
-          loading: false,
-        }));
-      } catch (error) {
-        if (!handleAuthError(error)) {
-          setState((prevState) => ({
-            ...prevState,
-            loading: false,
-          }));
-        }
-      }
-    }
-
-    loadActivities();
-  }, [access_token, activitiesLoaded, handleAuthError, hasLoadedFromStorage, isOnline]);
-
-  useEffect(() => {
     setPaginationIndex(1);
   }, [searchTxt, filteredSportType]);
 
@@ -186,7 +133,7 @@ const AthleteActivities = () => {
     }
   };
 
-  let filteredActivities = [...state.activities];
+  let filteredActivities = [...activities];
   if (searchTxt.trim()) {
     filteredActivities = filteredActivities.filter((activity) => {
       return activity?.name?.toLowerCase().includes(searchTxt.toLowerCase());
@@ -204,7 +151,7 @@ const AthleteActivities = () => {
     paginationIndex * RESULTS_PER_PAGE,
   );
 
-  if (state.loading && access_token) {
+  if (isLoading) {
     return (
       <div className={LoadingWheel.screen}>
         <div className={LoadingWheel.panel}>
@@ -213,9 +160,8 @@ const AthleteActivities = () => {
           </div>
           <h1 className={LoadingWheel.title}>Loading activities</h1>
           <p className={LoadingWheel.message}>
-            Preparing{' '}
-            <span className={LoadingWheel.count}>{state.activityLoadingState || 0}</span>{' '}
-            Strava activities for your dashboard.
+            Preparing <span className={LoadingWheel.count}>{loadingCount}</span> Strava
+            activities for your dashboard.
           </p>
           <div className={LoadingWheel.dots} aria-hidden="true">
             <span></span>
@@ -252,7 +198,7 @@ const AthleteActivities = () => {
 
               <SidebarControl>
                 <ActivityDropDown
-                  props={state.activities}
+                  props={activities}
                   setFilterBySportType={setFilteredSportType}
                 />
               </SidebarControl>
@@ -271,18 +217,18 @@ const AthleteActivities = () => {
 
               {isOnline && athlete?.id && (
                 <AthleteStats
-                  activities={state.activities}
+                  activities={activities}
                   athlete={athlete}
                   onAuthError={handleAuthError}
                 />
               )}
               {isOnline && (
-                <BreakdownChart props={state.activities} onAuthError={handleAuthError} />
+                <BreakdownChart props={activities} onAuthError={handleAuthError} />
               )}
-              {windowWidth >= 700 && state.activities.length > 0 && (
+              {windowWidth >= 700 && activities.length > 0 && (
                 <DashboardChartArea>
                   <StravaMetricsChart
-                    activities={state.activities}
+                    activities={activities}
                     error={performanceStreams.error}
                     isLoading={performanceStreams.isLoading}
                     metricsByActivity={performanceStreams.metricsByActivity}
@@ -391,7 +337,9 @@ const AthleteActivities = () => {
                                 state={{ from: activity }}
                                 aria-label={`Open ${activity.name} activity map`}
                               >
-                                <span>{activity.name}</span>
+                                <span className={MobileActivityLink.title}>
+                                  {activity.name}
+                                </span>
                                 <MobileOpenHint>Open map</MobileOpenHint>
                               </MobileActivityLink>
                             ) : (

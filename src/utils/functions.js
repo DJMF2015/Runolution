@@ -51,9 +51,12 @@ export const getAthleteStats = async (userId, accessToken) => {
 /**
  * Fetches one paginated page of the authenticated athlete's activities.
  */
-export const getAthleteActivities = async (accessToken, per_page, index) => {
+export const getAthleteActivities = async (accessToken, per_page, index, after) => {
   if (await stravaRateLimiter.request()) {
-    const apiUrl = `${baseURL}/athlete/activities?per_page=${per_page}&page=${index}`;
+    let apiUrl = `${baseURL}/athlete/activities?per_page=${per_page}&page=${index}`;
+    if (after) {
+      apiUrl += `&after=${after}`;
+    }
     try {
       const response = await axios.get(apiUrl, {
         headers: { Authorization: `Bearer ${accessToken}` },

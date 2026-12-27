@@ -177,42 +177,23 @@ export const catchErrors = (fn) => {
 };
 
 /**
- * Fetches all Strava activities for the athlete, handling Strava pagination.
- *
- * @param {string} accessToken - The Strava API access token.
- * @param {Function} onLoadingStateChange - Optional callback with loaded count.
- * @returns {Promise<Array>} Array of activity objects.
+ * Fetches unique activities across all pages, optionally after a Unix time in seconds.
  */
-export const fetchStravaActivities = async (accessToken, onLoadingStateChange) => {
-  let stravaActivityResponse = [];
-  let looper_num = 1;
+export const fetchStravaActivities = async (accessToken, onLoadingStateChange, after) => {
+  const activities = new Map();
 
-  while (looper_num || stravaActivityResponse.length === 0) {
-    const stravaActivityResponseSingle = await getAthleteActivities(
-      accessToken,
-      200,
-      looper_num,
-    );
-
-    if (
-      !stravaActivityResponseSingle.data ||
-      stravaActivityResponseSingle.data.length === 0 ||
-      stravaActivityResponseSingle.data.errors
-    ) {
-      break;
+  for (let page = 1; ; page++) {
+    const { data } = await getAthleteActivities(accessToken, 200, page, after);
+    if (!Array.isArray(data)) {
+      throw new Error('Invalid Strava activities response');
+    }
+    if (data.length === 0) {
+      return Array.from(activities.values());
     }
 
-    if (onLoadingStateChange) {
-      onLoadingStateChange(stravaActivityResponse.length);
-    }
-
-    stravaActivityResponse = stravaActivityResponse.concat(
-      stravaActivityResponseSingle.data,
-    );
-    looper_num++;
+    data.forEach((activity) => activities.set(activity.id, activity));
+    onLoadingStateChange?.(activities.size);
   }
-
-  return stravaActivityResponse;
 };
 
 /**
