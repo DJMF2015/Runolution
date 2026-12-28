@@ -865,7 +865,7 @@ const MobileOpenHint = styled.span`
 
 const SportBadge = styled.span`
   background-color: ${(props) => props.theme.strava};
-  color: #000;
+  color: #ffffffff;
   padding: 4px 10px;
   border-radius: 12px;
   font-size: 0.75rem;

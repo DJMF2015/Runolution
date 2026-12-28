@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchStravaActivities, fetchTokenInfo } from '../utils/helpers';
 import { getActivityStartDate } from '../utils/performanceMetrics';
 
-const POLL_INTERVAL = 60 * 10000; // 10 minutes
+const POLL_INTERVAL = 10 * 60 * 1000;
 const SYNC_OVERLAP = 24 * 60 * 60 * 1000;
 const LOCAL_KEY = 'activities';
 const LAST_FETCHED_KEY = 'last_fetched_time';
@@ -11,11 +11,11 @@ const readActivities = () => JSON.parse(localStorage.getItem(LOCAL_KEY)) || [];
 
 const startTime = (activity) => getActivityStartDate(activity)?.getTime() || 0;
 
-const getAfter = (cached, lastFetched) => {
+const getAfter = (lastFetched) => {
   // Strava filters by start time, so include workouts still recording or syncing.
   if (lastFetched) return Math.floor((lastFetched - SYNC_OVERLAP) / 1000);
 
-  const latest = cached.reduce(
+  const latest = readActivities().reduce(
     (time, activity) => Math.max(time, startTime(activity)),
     0,
   );
@@ -40,7 +40,6 @@ export const useStravaActivities = ({ accessToken, onAuthError }) => {
       if (fetching) return;
 
       const now = Date.now();
-      const cached = readActivities();
       const lastFetched = localStorage.getItem(LOCAL_KEY)
         ? Number(localStorage.getItem(LAST_FETCHED_KEY)) || 0
         : 0;
@@ -59,13 +58,17 @@ export const useStravaActivities = ({ accessToken, onAuthError }) => {
           (count) => {
             if (!cancelled) setLoadingCount(count);
           },
-          getAfter(cached, lastFetched),
+          getAfter(lastFetched),
         );
         if (cancelled) return;
 
-        if (incoming.length || !lastFetched) {
-          const merged = new Map(cached.map((activity) => [activity.id, activity]));
-          incoming.forEach((activity) => merged.set(activity.id, activity));
+        const merged = new Map(readActivities().map((activity) => [String(activity.id), activity]));
+        const cachedCount = merged.size;
+        incoming.forEach((activity) => {
+          const id = String(activity.id);
+          if (!merged.has(id)) merged.set(id, activity);
+        });
+        if (merged.size > cachedCount || !lastFetched) {
           const updated = Array.from(merged.values()).sort(
             (a, b) => startTime(b) - startTime(a),
           );
