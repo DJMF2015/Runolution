@@ -5,7 +5,7 @@ import { useStravaActivities } from '../hooks/useStravaActivities';
 
 jest.mock('axios', () => ({ get: jest.fn() }));
 
-const interval = 60 * 1000;
+const interval = 10 * 60 * 1000;
 const start = Date.now() + interval;
 const after = Math.floor(start / 1000) - 24 * 60 * 60;
 const activity = (id) => ({
@@ -90,7 +90,7 @@ test('keeps cached activities and retries from the last successful poll on failu
   expect(axios.get.mock.calls[2][0]).toContain(`after=${after}`);
 });
 
-test('adds a late upload in date order and uses fresh Strava data for duplicate IDs', async () => {
+test('adds late uploads in date order and preserves cached activities for duplicate IDs', async () => {
   localStorage.setItem('activities', JSON.stringify([activity(3), activity(1)]));
   localStorage.setItem('last_fetched_time', String(start - interval));
   const revised = { ...activity(3), name: 'Updated run' };
@@ -100,8 +100,32 @@ test('adds a late upload in date order and uses fresh Strava data for duplicate 
 
   const { result } = renderActivities();
   await waitFor(() => expect(result.current.activities).toHaveLength(4));
-  expect(result.current.activities).toEqual([activity(4), revised, activity(2), activity(1)]);
+  expect(result.current.activities).toEqual([activity(4), activity(3), activity(2), activity(1)]);
+  expect(JSON.parse(localStorage.getItem('activities'))).toEqual(result.current.activities);
   expect(axios.get.mock.calls[0][0]).toContain(`after=${after - interval / 1000}`);
+});
+
+test('polls at ten minutes and adds new IDs to the latest cache only once', async () => {
+  localStorage.setItem('activities', JSON.stringify([activity(1)]));
+  localStorage.setItem('last_fetched_time', String(start));
+  const { result } = renderActivities();
+
+  await act(async () => {
+    jest.advanceTimersByTime(interval - 1);
+  });
+  expect(axios.get).not.toHaveBeenCalled();
+
+  axios.get
+    .mockImplementationOnce(async () => {
+      localStorage.setItem('activities', JSON.stringify([activity(2), activity(1)]));
+      return { status: 200, data: [activity(3), { ...activity(2), name: 'Revised' }] };
+    })
+    .mockResolvedValueOnce({ status: 200, data: [] });
+  await act(async () => {
+    jest.advanceTimersByTime(1);
+  });
+  expect(result.current.activities).toEqual([activity(3), activity(2), activity(1)]);
+  expect(JSON.parse(localStorage.getItem('activities'))).toEqual(result.current.activities);
 });
 
 test('uses the newest cached start time when there is no poll timestamp', async () => {
